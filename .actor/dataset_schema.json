@@ -1,0 +1,52 @@
+{
+  "actorSpecification": 1,
+  "fields": {
+    "type": "object",
+    "properties": {
+      "url": { "type": "string", "description": "URL from the input" },
+      "finalUrl": { "type": ["string", "null"], "description": "URL after redirects" },
+      "ok": { "type": "boolean", "description": "true if Markdown was produced (only these are charged)" },
+      "statusCode": { "type": ["integer", "null"] },
+      "title": { "type": ["string", "null"] },
+      "description": { "type": ["string", "null"] },
+      "language": { "type": ["string", "null"] },
+      "author": { "type": ["string", "null"] },
+      "published": { "type": ["string", "null"] },
+      "extractor": { "type": ["string", "null"], "description": "readability, full-page or plain-text" },
+      "markdown": { "type": ["string", "null"], "description": "Clean Markdown of the page" },
+      "wordCount": { "type": ["integer", "null"] },
+      "tokenEstimate": { "type": ["integer", "null"], "description": "Approximate tokens (characters / 4)" },
+      "chunks": {
+        "type": ["array", "null"],
+        "description": "Present when chunkSize > 0",
+        "items": {
+          "type": "object",
+          "properties": {
+            "index": { "type": "integer" },
+            "text": { "type": "string" },
+            "tokenEstimate": { "type": "integer" }
+          }
+        }
+      },
+      "error": { "type": ["string", "null"], "description": "Why the page failed (not charged)" },
+      "fetchedAt": { "type": "string" }
+    }
+  },
+  "views": {
+    "overview": {
+      "title": "Overview",
+      "transformation": { "fields": ["url", "ok", "title", "wordCount", "tokenEstimate", "error"] },
+      "display": {
+        "component": "table",
+        "properties": {
+          "url": { "label": "URL", "format": "link" },
+          "ok": { "label": "OK", "format": "boolean" },
+          "title": { "label": "Title", "format": "text" },
+          "wordCount": { "label": "Words", "format": "number" },
+          "tokenEstimate": { "label": "Tokens (est.)", "format": "number" },
+          "error": { "label": "Error", "format": "text" }
+        }
+      }
+    }
+  }
+}

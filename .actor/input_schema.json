@@ -1,0 +1,65 @@
+{
+  "title": "Fast URL to Markdown input",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "urls": {
+      "title": "URLs",
+      "type": "array",
+      "description": "List of http(s) page URLs to convert to Markdown. Each URL is fetched once, without a browser.",
+      "editor": "stringList",
+      "prefill": ["https://docs.apify.com/platform/actors"]
+    },
+    "mode": {
+      "title": "Extraction mode",
+      "type": "string",
+      "description": "article = keep only the main content (removes menus, ads, footers). full = convert the whole page body.",
+      "enum": ["article", "full"],
+      "enumTitles": ["Main content only", "Whole page"],
+      "default": "article"
+    },
+    "includeLinks": {
+      "title": "Keep links",
+      "type": "boolean",
+      "description": "Keep hyperlinks as Markdown links with absolute URLs. Turn off for plain text that uses fewer tokens.",
+      "default": true
+    },
+    "includeImages": {
+      "title": "Keep images",
+      "type": "boolean",
+      "description": "Keep images as Markdown image links.",
+      "default": false
+    },
+    "chunkSize": {
+      "title": "Chunk size (tokens)",
+      "type": "integer",
+      "description": "If above 0, also split each page into chunks of about this many tokens for embeddings/RAG. Chunks break on paragraphs and repeat the current heading. 0 = no chunks.",
+      "minimum": 0,
+      "maximum": 8000,
+      "default": 0
+    },
+    "respectRobotsTxt": {
+      "title": "Respect robots.txt",
+      "type": "boolean",
+      "description": "Skip pages that the site's robots.txt disallows. Skipped pages are not charged.",
+      "default": true
+    },
+    "timeoutSecs": {
+      "title": "Timeout per page (seconds)",
+      "type": "integer",
+      "description": "Maximum time to wait for one page.",
+      "minimum": 3,
+      "maximum": 120,
+      "default": 20
+    },
+    "maxConcurrency": {
+      "title": "Parallel requests",
+      "type": "integer",
+      "description": "How many pages to fetch at the same time.",
+      "minimum": 1,
+      "maximum": 50,
+      "default": 10
+    }
+  },
+  "required": ["urls"]
+}
