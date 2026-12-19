@@ -69,7 +69,8 @@ async function allowedByRobots(url) {
 
 async function fetchText(url, ms) {
     const r = await fetch(url, { headers: { 'user-agent': UA }, redirect: 'follow', signal: AbortSignal.timeout(ms) });
-    return r.ok ? r.text() : null;
+    if (!r.ok) { log.warning(`Fetch ${url} -> HTTP ${r.status}`); return null; }
+    return r.text();
 }
 
 function extractLinks(html, baseUrl) {
@@ -143,7 +144,8 @@ if (crawl) {
             declared,
             prefix: crawl.prefix,
             limit: pageLimit,
-            fetchText: (u) => fetchText(u, 10000).catch(() => null),
+            fetchText: (u) => fetchText(u, 20000).catch((e) => { log.warning(`Sitemap fetch failed: ${u} (${e?.message || e})`); return null; }),
+            onInfo: (m) => log.info(m),
         });
         log.info(`Sitemap: found ${fromSitemap.length} page(s) under ${crawl.origin}${crawl.prefix}`);
     }
@@ -189,6 +191,7 @@ async function worker() {
         active++;
         try {
             const { item, links = [] } = await processUrl(url);
+            if (crawl && url === crawl.start) log.info(`Start page: ${links.length} link(s) found, ${links.filter((l) => inSection(l, crawl.origin, crawl.prefix)).length} inside ${crawl.prefix}`);
             if (crawl && links.length) {
                 for (const l of links) if (inSection(l, crawl.origin, crawl.prefix)) enqueue(l);
             }

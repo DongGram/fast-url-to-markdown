@@ -33,7 +33,7 @@ function locs(xml) {
 }
 
 // Reads sitemap.xml (and nested sitemap indexes) and returns page URLs inside the section.
-export async function discoverFromSitemaps({ origin, declared = [], prefix = '/', limit = 50, fetchText, maxSitemaps = 20 }) {
+export async function discoverFromSitemaps({ origin, declared = [], prefix = '/', limit = 50, fetchText, maxSitemaps = 20, onInfo = () => {} }) {
     const todo = [...new Set([...declared, `${origin}/sitemap.xml`, `${origin}/sitemap_index.xml`])];
     const done = new Set();
     const pages = [];
@@ -42,7 +42,8 @@ export async function discoverFromSitemaps({ origin, declared = [], prefix = '/'
         if (done.has(sm)) continue;
         done.add(sm);
         const xml = await fetchText(sm);
-        if (!xml || !/<(urlset|sitemapindex)/i.test(xml)) continue;
+        if (!xml || !/<(urlset|sitemapindex)/i.test(xml)) { onInfo(`Sitemap ${sm}: ${xml ? 'not a sitemap' : 'not available'}`); continue; }
+        onInfo(`Sitemap ${sm}: ${locs(xml).length} entries`);
         const isIndex = /<sitemapindex/i.test(xml);
         for (const loc of locs(xml)) {
             if (isIndex) {
