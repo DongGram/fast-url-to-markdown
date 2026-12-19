@@ -67,9 +67,9 @@ async function allowedByRobots(url) {
     return robots.isAllowed(url, UA) !== false;
 }
 
-async function fetchText(url, ms) {
+async function fetchText(url, ms, quiet = false) {
     const r = await fetch(url, { headers: { 'user-agent': UA }, redirect: 'follow', signal: AbortSignal.timeout(ms) });
-    if (!r.ok) { log.warning(`Fetch ${url} -> HTTP ${r.status}`); return null; }
+    if (!r.ok) { if (!quiet) log.warning(`Fetch ${url} -> HTTP ${r.status}`); return null; }
     return r.text();
 }
 
@@ -161,7 +161,7 @@ if (crawl) {
             declared,
             prefix: crawl.prefix,
             limit: pageLimit,
-            fetchText: (u) => fetchText(u, 20000).catch((e) => { log.warning(`Sitemap fetch failed: ${u} (${e?.message || e})`); return null; }),
+            fetchText: (u) => fetchText(u, 20000, true).catch((e) => { log.warning(`Sitemap fetch failed: ${u} (${e?.message || e})`); return null; }),
             onInfo: (m) => log.info(m),
         });
         log.info(`Sitemap: found ${fromSitemap.length} page(s) under ${crawl.origin}${crawl.prefix}`);

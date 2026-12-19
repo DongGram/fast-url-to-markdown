@@ -14,7 +14,7 @@ Convert a docs section into chunks:
 
 ```json
 {
-  "siteUrl": "https://docs.apify.com/platform/actors/",
+  "siteUrl": "https://docs.apify.com/actors/",
   "maxPages": 100,
   "outputMode": "chunks",
   "chunkSize": 500
