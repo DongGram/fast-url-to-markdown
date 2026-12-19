@@ -1,8 +1,10 @@
 import { Actor, log } from 'apify';
 import robotsParser from 'robots-parser';
+import { parseHTML } from 'linkedom';
 import { htmlToMarkdown, chunkMarkdown } from './convert.js';
+import { discoverFromSitemaps, sectionPrefix, inSection, normalizeUrl } from './discover.js';
 
-const UA = 'FastUrlToMarkdownBot/0.1 (+https://apify.com/store)';
+const UA = 'FastUrlToMarkdownBot/0.2 (+https://apify.com/dongram/fast-url-to-markdown)';
 const EVENT = 'page-converted';
 const MAX_BYTES = 5 * 1024 * 1024;
 
@@ -11,6 +13,11 @@ await Actor.init();
 const input = (await Actor.getInput()) ?? {};
 const {
     urls = [],
+    siteUrl = '',
+    maxPages = 50,
+    useSitemap = true,
+    stayInSection = true,
+    outputMode = 'pages',
     mode = 'article',
     includeLinks = true,
     includeImages = false,
@@ -20,19 +27,27 @@ const {
     maxConcurrency = 10,
 } = input;
 
-const list = [...new Set((urls || [])
+const effectiveChunkSize = outputMode === 'chunks' && !(chunkSize > 0) ? 500 : chunkSize;
+const pageLimit = Math.max(1, Math.min(Number(maxPages) || 50, 5000));
+
+const listed = [...new Set((urls || [])
     .map((u) => (typeof u === 'string' ? u : u?.url))
     .filter(Boolean)
     .map((u) => u.trim()))];
 
-if (!list.length) {
-    await Actor.fail('Input "urls" is empty. Add at least one http(s) URL.');
+let crawl = null;
+if (siteUrl && siteUrl.trim()) {
+    const start = normalizeUrl(siteUrl.trim());
+    if (!start) await Actor.fail('"siteUrl" must be an http(s) URL.');
+    crawl = { start, origin: new URL(start).origin, prefix: stayInSection ? sectionPrefix(start) : '/' };
+}
+
+if (!listed.length && !crawl) {
+    await Actor.fail('Add at least one URL in "urls", or a "siteUrl" to convert a whole site or docs section.');
 }
 
 const robotsCache = new Map();
-async function allowedByRobots(url) {
-    if (!respectRobotsTxt) return true;
-    const { origin } = new URL(url);
+async function getRobots(origin) {
     if (!robotsCache.has(origin)) {
         robotsCache.set(origin, (async () => {
             const robotsUrl = `${origin}/robots.txt`;
@@ -44,23 +59,41 @@ async function allowedByRobots(url) {
             }
         })());
     }
-    const robots = await robotsCache.get(origin);
+    return robotsCache.get(origin);
+}
+async function allowedByRobots(url) {
+    if (!respectRobotsTxt) return true;
+    const robots = await getRobots(new URL(url).origin);
     return robots.isAllowed(url, UA) !== false;
 }
 
-let stop = false;
+async function fetchText(url, ms) {
+    const r = await fetch(url, { headers: { 'user-agent': UA }, redirect: 'follow', signal: AbortSignal.timeout(ms) });
+    return r.ok ? r.text() : null;
+}
+
+function extractLinks(html, baseUrl) {
+    const out = [];
+    try {
+        const { document } = parseHTML(html);
+        for (const a of document.querySelectorAll('a[href]')) {
+            const u = normalizeUrl(a.getAttribute('href'), baseUrl);
+            if (u) out.push(u);
+        }
+    } catch { /* ignore */ }
+    return out;
+}
 
 async function processUrl(url) {
     const base = { url, fetchedAt: new Date().toISOString() };
-    let parsed;
     try {
-        parsed = new URL(url);
-        if (!/^https?:$/.test(parsed.protocol)) throw new Error('only http(s)');
+        const p = new URL(url);
+        if (!/^https?:$/.test(p.protocol)) throw new Error('only http(s)');
     } catch {
-        return { ...base, ok: false, error: 'Invalid URL (only http and https are supported).' };
+        return { item: { ...base, ok: false, error: 'Invalid URL (only http and https are supported).' } };
     }
     if (!(await allowedByRobots(url))) {
-        return { ...base, ok: false, error: 'Blocked by robots.txt (set respectRobotsTxt to false only if you have permission).' };
+        return { item: { ...base, ok: false, error: 'Blocked by robots.txt (set respectRobotsTxt to false only if you have permission).' } };
     }
     try {
         const res = await fetch(url, {
@@ -69,42 +102,111 @@ async function processUrl(url) {
             signal: AbortSignal.timeout(timeoutSecs * 1000),
         });
         const contentType = res.headers.get('content-type') || '';
-        if (!res.ok) return { ...base, ok: false, statusCode: res.status, finalUrl: res.url, error: `HTTP ${res.status}` };
+        const meta = { statusCode: res.status, finalUrl: res.url };
+        if (!res.ok) return { item: { ...base, ...meta, ok: false, error: `HTTP ${res.status}` } };
         if (!/html|xml|text\/plain/.test(contentType)) {
-            return { ...base, ok: false, statusCode: res.status, finalUrl: res.url, error: `Unsupported content type: ${contentType}` };
+            return { item: { ...base, ...meta, ok: false, error: `Unsupported content type: ${contentType}` } };
         }
         const buf = await res.arrayBuffer();
-        if (buf.byteLength > MAX_BYTES) return { ...base, ok: false, statusCode: res.status, finalUrl: res.url, error: 'Page larger than 5 MB.' };
+        if (buf.byteLength > MAX_BYTES) return { item: { ...base, ...meta, ok: false, error: 'Page larger than 5 MB.' } };
         const html = new TextDecoder('utf-8').decode(buf);
-        const out = /text\/plain/.test(contentType)
+        const isText = /text\/plain/.test(contentType);
+        const out = isText
             ? { title: null, description: null, language: null, author: null, published: null, extractor: 'plain-text', markdown: html.trim(), wordCount: html.split(/\s+/).filter(Boolean).length, tokenEstimate: Math.ceil(html.length / 4) }
             : htmlToMarkdown(html, res.url || url, { includeLinks, includeImages, mode });
-        if (!out.markdown) return { ...base, ok: false, statusCode: res.status, finalUrl: res.url, error: 'No readable text found (page may need JavaScript).' };
-        return { ...base, ok: true, statusCode: res.status, finalUrl: res.url, ...out, chunks: chunkMarkdown(out.markdown, chunkSize) };
+        const links = crawl && !isText ? extractLinks(html, res.url || url) : [];
+        if (!out.markdown) return { item: { ...base, ...meta, ok: false, error: 'No readable text found (page may need JavaScript).' }, links };
+        return { item: { ...base, ...meta, ok: true, ...out, chunks: chunkMarkdown(out.markdown, effectiveChunkSize) }, links };
     } catch (e) {
-        return { ...base, ok: false, error: e?.name === 'TimeoutError' ? `Timed out after ${timeoutSecs}s` : String(e?.message || e) };
+        return { item: { ...base, ok: false, error: e?.name === 'TimeoutError' ? `Timed out after ${timeoutSecs}s` : String(e?.message || e) } };
     }
 }
 
+// ---- Build the work queue -------------------------------------------------
+const seen = new Set();
+const queue = [];
+function enqueue(u) {
+    if (!u || seen.has(u)) return;
+    if (crawl && seen.size >= listed.length + pageLimit) return;
+    seen.add(u);
+    queue.push(u);
+}
+listed.forEach(enqueue);
+
+if (crawl) {
+    let fromSitemap = [];
+    if (useSitemap) {
+        const robots = await getRobots(crawl.origin);
+        const declared = typeof robots.getSitemaps === 'function' ? robots.getSitemaps() : [];
+        fromSitemap = await discoverFromSitemaps({
+            origin: crawl.origin,
+            declared,
+            prefix: crawl.prefix,
+            limit: pageLimit,
+            fetchText: (u) => fetchText(u, 10000).catch(() => null),
+        });
+        log.info(`Sitemap: found ${fromSitemap.length} page(s) under ${crawl.origin}${crawl.prefix}`);
+    }
+    enqueue(crawl.start);
+    fromSitemap.forEach(enqueue);
+}
+
+// ---- Run ------------------------------------------------------------------
 let okCount = 0;
 let failCount = 0;
-const queue = [...list];
+let stop = false;
+let active = 0;
+
+async function save(item) {
+    if (outputMode === 'chunks' && item.ok) {
+        const { chunks, markdown, ...pageMeta } = item;
+        const rows = (chunks || []).map((c) => ({
+            url: pageMeta.url,
+            finalUrl: pageMeta.finalUrl,
+            ok: true,
+            title: pageMeta.title,
+            language: pageMeta.language,
+            chunkIndex: c.index,
+            chunkCount: chunks.length,
+            text: c.text,
+            tokenEstimate: c.tokenEstimate,
+            fetchedAt: pageMeta.fetchedAt,
+        }));
+        await Actor.pushData(rows);
+    } else {
+        await Actor.pushData(item);
+    }
+}
+
 async function worker() {
-    while (queue.length && !stop) {
+    while (!stop) {
         const url = queue.shift();
-        const item = await processUrl(url);
-        if (item.ok) {
-            // Charge only for pages that produced Markdown. Failed pages are free.
-            const res = await Actor.charge({ eventName: EVENT });
-            await Actor.pushData(item);
-            okCount++;
-            if (res?.eventChargeLimitReached) {
-                log.warning('Your maximum cost per run was reached. Stopping.');
-                stop = true;
+        if (!url) {
+            if (active === 0) return;
+            await new Promise((r) => setTimeout(r, 100));
+            continue;
+        }
+        active++;
+        try {
+            const { item, links = [] } = await processUrl(url);
+            if (crawl && links.length) {
+                for (const l of links) if (inSection(l, crawl.origin, crawl.prefix)) enqueue(l);
             }
-        } else {
-            await Actor.pushData(item);
-            failCount++;
+            if (item.ok) {
+                // Charge only for pages that produced Markdown. Failed pages are free.
+                const res = await Actor.charge({ eventName: EVENT });
+                await save(item);
+                okCount++;
+                if (res?.eventChargeLimitReached) {
+                    log.warning('Your maximum cost per run was reached. Stopping.');
+                    stop = true;
+                }
+            } else {
+                await save(item);
+                failCount++;
+            }
+        } finally {
+            active--;
         }
     }
 }

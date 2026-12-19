@@ -1,21 +1,69 @@
 {
-  "title": "Fast URL to Markdown input",
+  "title": "Docs site / URLs to Markdown and RAG chunks",
   "type": "object",
   "schemaVersion": 1,
   "properties": {
     "urls": {
       "title": "URLs",
       "type": "array",
-      "description": "List of http(s) page URLs to convert to Markdown. Each URL is fetched once, without a browser.",
+      "description": "Pages to convert to Markdown, one URL per line. Leave empty if you use \"Whole site or docs section\" below.",
       "editor": "stringList",
-      "prefill": ["https://docs.apify.com/platform/actors"]
+      "prefill": [
+        "https://docs.apify.com/platform/actors"
+      ]
+    },
+    "siteUrl": {
+      "title": "Whole site or docs section (optional)",
+      "type": "string",
+      "editor": "textfield",
+      "description": "Start URL of a documentation site or section, e.g. https://docs.example.com/guide/. The Actor finds pages through the sitemap and in-page links and converts every page in that section, up to \"Max pages\"."
+    },
+    "maxPages": {
+      "title": "Max pages (site mode)",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5000,
+      "default": 50,
+      "description": "Maximum number of pages to discover and convert when \"siteUrl\" is set. You are charged only for pages converted."
+    },
+    "useSitemap": {
+      "title": "Use sitemap.xml (site mode)",
+      "type": "boolean",
+      "default": true,
+      "description": "Read the site's sitemap.xml (and sitemaps listed in robots.txt) to find pages faster."
+    },
+    "stayInSection": {
+      "title": "Stay inside the start section (site mode)",
+      "type": "boolean",
+      "default": true,
+      "description": "Only convert pages whose path starts with the start URL's folder, e.g. /guide/. Turn off to cover the whole domain."
+    },
+    "outputMode": {
+      "title": "Output format",
+      "type": "string",
+      "enum": [
+        "pages",
+        "chunks"
+      ],
+      "enumTitles": [
+        "One row per page",
+        "One row per chunk (ready for a vector database)"
+      ],
+      "default": "pages",
+      "description": "pages = one dataset row per page with full Markdown. chunks = one row per chunk with url, title, chunkIndex and text, ready to embed and upload to a vector database. Chunk size defaults to 500 tokens in this mode."
     },
     "mode": {
       "title": "Extraction mode",
       "type": "string",
       "description": "article = keep only the main content (removes menus, ads, footers). full = convert the whole page body.",
-      "enum": ["article", "full"],
-      "enumTitles": ["Main content only", "Whole page"],
+      "enum": [
+        "article",
+        "full"
+      ],
+      "enumTitles": [
+        "Main content only",
+        "Whole page"
+      ],
       "default": "article"
     },
     "includeLinks": {
@@ -61,5 +109,5 @@
       "default": 10
     }
   },
-  "required": ["urls"]
+  "required": []
 }

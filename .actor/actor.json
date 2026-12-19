@@ -1,9 +1,9 @@
 {
   "actorSpecification": 1,
   "name": "fast-url-to-markdown",
-  "title": "Fast URL to Markdown for LLMs",
-  "description": "Convert a list of URLs into clean, LLM-ready Markdown with title, metadata, token estimate and optional chunks. No browser, no login. Respects robots.txt. You pay only for pages converted.",
-  "version": "0.1",
+  "title": "Docs to Markdown & RAG Chunks for LLMs",
+  "description": "Convert a whole docs site, a section, or a list of URLs into clean LLM-ready Markdown or embedding-ready chunks. Uses the sitemap, no browser, no login. Failed pages are free.",
+  "version": "0.2",
   "buildTag": "latest",
   "input": "./input_schema.json",
   "storages": {
