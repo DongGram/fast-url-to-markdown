@@ -55,6 +55,20 @@ export function estimateTokens(text) {
     return Math.ceil(text.length / 4);
 }
 
+// Split a long block on sentence ends, then on spaces, never inside a word.
+function splitLong(text, maxChars) {
+    const parts = [];
+    let cur = '';
+    for (const sentence of text.split(/(?<=[.!?])\s+/)) {
+        const words = sentence.length > maxChars ? sentence.split(/\s+/) : [sentence];
+        for (const w of words) {
+            if (cur && cur.length + w.length + 1 > maxChars) { parts.push(cur); cur = w; } else { cur = cur ? `${cur} ${w}` : w; }
+        }
+    }
+    if (cur) parts.push(cur);
+    return parts;
+}
+
 // Split Markdown into chunks of about `size` tokens, on paragraph boundaries, with heading context kept.
 export function chunkMarkdown(md, size) {
     if (!size || size <= 0) return null;
@@ -64,8 +78,12 @@ export function chunkMarkdown(md, size) {
     let cur = '';
     let heading = '';
     for (const b of blocks) {
-        if (/^#{1,6} /.test(b)) heading = b;
-        const piece = b.length > maxChars ? b.match(new RegExp(`[\\s\\S]{1,${maxChars}}`, 'g')) : [b];
+        if (/^#{1,6} /.test(b)) {
+            heading = b;
+            // Start a new chunk at each heading so a chunk never ends with a dangling heading.
+            if (cur) { chunks.push(cur); cur = ''; }
+        }
+        const piece = b.length > maxChars ? splitLong(b, maxChars) : [b];
         for (const p of piece) {
             if (cur && (cur.length + p.length + 2) > maxChars) {
                 if (cur !== heading) chunks.push(cur);
