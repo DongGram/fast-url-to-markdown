@@ -135,6 +135,23 @@ function enqueue(u) {
 listed.forEach(enqueue);
 
 if (crawl) {
+    // Follow redirects of the start URL first, so the section is taken from where the docs really live
+    // (e.g. /platform/actors/ -> /actors).
+    try {
+        const r = await fetch(crawl.start, { headers: { 'user-agent': UA }, redirect: 'follow', signal: AbortSignal.timeout(timeoutSecs * 1000) });
+        const finalUrl = normalizeUrl(r.url);
+        if (finalUrl && finalUrl !== crawl.start) {
+            log.info(`Start URL redirects to ${finalUrl}`);
+            const wasSection = crawl.start.endsWith('/');
+            const f = new URL(finalUrl);
+            crawl.start = finalUrl;
+            crawl.origin = f.origin;
+            if (stayInSection) {
+                crawl.prefix = wasSection && !f.pathname.endsWith('/') ? `${f.pathname}/` : sectionPrefix(finalUrl);
+            }
+        }
+        r.body?.cancel?.();
+    } catch { /* the main loop reports the error */ }
     let fromSitemap = [];
     if (useSitemap) {
         const robots = await getRobots(crawl.origin);
@@ -191,7 +208,7 @@ async function worker() {
         active++;
         try {
             const { item, links = [] } = await processUrl(url);
-            if (crawl && url === crawl.start) log.info(`Start page: ${links.length} link(s) found, ${links.filter((l) => inSection(l, crawl.origin, crawl.prefix)).length} inside ${crawl.prefix}. Sample: ${links.slice(0, 3).join(' ')} | origin=${crawl.origin}`);
+            if (crawl && url === crawl.start) log.info(`Start page: ${links.length} link(s) found, ${links.filter((l) => inSection(l, crawl.origin, crawl.prefix)).length} inside ${crawl.prefix}.`);
             if (crawl && links.length) {
                 for (const l of links) if (inSection(l, crawl.origin, crawl.prefix)) enqueue(l);
             }
