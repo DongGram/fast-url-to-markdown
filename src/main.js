@@ -191,7 +191,7 @@ async function worker() {
         active++;
         try {
             const { item, links = [] } = await processUrl(url);
-            if (crawl && url === crawl.start) log.info(`Start page: ${links.length} link(s) found, ${links.filter((l) => inSection(l, crawl.origin, crawl.prefix)).length} inside ${crawl.prefix}`);
+            if (crawl && url === crawl.start) log.info(`Start page: ${links.length} link(s) found, ${links.filter((l) => inSection(l, crawl.origin, crawl.prefix)).length} inside ${crawl.prefix}. Sample: ${links.slice(0, 3).join(' ')} | origin=${crawl.origin}`);
             if (crawl && links.length) {
                 for (const l of links) if (inSection(l, crawl.origin, crawl.prefix)) enqueue(l);
             }
